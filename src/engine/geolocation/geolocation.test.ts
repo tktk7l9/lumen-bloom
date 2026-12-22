@@ -1,4 +1,10 @@
-import { isValidLocation, loadSavedLocation, requestLocation, saveLocation } from "./geolocation";
+import {
+  isLocationGranted,
+  isValidLocation,
+  loadSavedLocation,
+  requestLocation,
+  saveLocation,
+} from "./geolocation";
 
 function memoryStorage(initial: Record<string, string> = {}): {
   getItem(k: string): string | null;
@@ -43,6 +49,16 @@ describe("geolocation", () => {
       });
       expect(loc, JSON.stringify(coords)).toBeNull();
     }
+  });
+
+  it("isLocationGranted is true only when the browser says so", async () => {
+    const answering = (state: string) => ({ query: async () => ({ state }) });
+    expect(await isLocationGranted(answering("granted"))).toBe(true);
+    expect(await isLocationGranted(answering("prompt"))).toBe(false);
+    expect(await isLocationGranted(answering("denied"))).toBe(false);
+    expect(await isLocationGranted(undefined)).toBe(false);
+    const refusing = { query: () => Promise.reject(new TypeError("not supported")) };
+    expect(await isLocationGranted(refusing)).toBe(false);
   });
 
   it("isValidLocation accepts only finite in-range numeric pairs", () => {

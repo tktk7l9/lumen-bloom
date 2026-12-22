@@ -45,6 +45,12 @@ export function createRenderContext(canvas: HTMLCanvasElement): RenderContext {
   // what is actually rendered keeps the look and the precompiled programs.
   renderer.shadowMap.type = THREE.PCFShadowMap;
 
+  // The GPU can drop the context while the wallpaper runs for days (sleep,
+  // driver reset). three restores itself, but not what was rendered into
+  // targets: the environment map comes back empty and every shadow turns
+  // black. Starting over is the reliable way back; settings are stored.
+  canvas.addEventListener("webglcontextrestored", () => window.location.reload());
+
   const scene = new THREE.Scene();
   const fog = new THREE.FogExp2(BACKDROP, 0.5);
   scene.fog = fog;

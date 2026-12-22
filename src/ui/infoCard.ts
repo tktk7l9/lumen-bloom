@@ -4,6 +4,7 @@
 // ?info=1/0 overrides the stored preference.
 
 import { el } from "./dom";
+import { storage } from "./storage";
 
 const DISMISS_KEY = "lumen-bloom:info-hidden";
 
@@ -39,13 +40,13 @@ export function createInfoCard(
     body,
   );
 
-  node.hidden = forced === null ? localStorage.getItem(DISMISS_KEY) !== null : !forced;
+  node.hidden = forced === null ? storage.getItem(DISMISS_KEY) !== null : !forced;
   let userHidden = forced === null && node.hidden;
 
   closeButton.addEventListener("click", () => {
     node.hidden = true;
     userHidden = true;
-    localStorage.setItem(DISMISS_KEY, "1");
+    storage.setItem(DISMISS_KEY, "1");
     onUserHide();
   });
   mount.append(node);
@@ -69,7 +70,7 @@ export function createInfoCard(
     show(): void {
       node.hidden = false;
       userHidden = false;
-      localStorage.removeItem(DISMISS_KEY);
+      storage.removeItem(DISMISS_KEY);
       paint();
     },
     focus(): void {

@@ -11,7 +11,12 @@ import { moonPhase } from "./engine/astro/moonphase";
 import { sunPosition } from "./engine/astro/solar";
 import type { GeoLocation } from "./engine/astro/types";
 import { bloomStageForDate } from "./engine/bloomCycle";
-import { loadSavedLocation, requestLocation, saveLocation } from "./engine/geolocation/geolocation";
+import {
+  isLocationGranted,
+  loadSavedLocation,
+  requestLocation,
+  saveLocation,
+} from "./engine/geolocation/geolocation";
 import { deriveSceneState } from "./engine/scene-state/sceneState";
 import { canRestorePrompt, restoreButtonVisible, type OverlayFlags } from "./engine/overlayState";
 import { parseUrlOverrides } from "./engine/urlState";
@@ -25,6 +30,7 @@ import { createHud } from "./ui/hud";
 import { createInfoCard } from "./ui/infoCard";
 import { createPermissionPrompt } from "./ui/permissionPrompt";
 import { createRestoreButton } from "./ui/restoreButton";
+import { storage } from "./ui/storage";
 import { createToast } from "./ui/toast";
 import { setupWakeLock } from "./ui/wakeLock";
 
@@ -42,6 +48,8 @@ const WEATHER_POLL_MS = 12 * 60 * 1000;
 // scene shouldn't visibly clear up just because one poll failed), but past
 // this age an unreachable API falls back to a neutral mood instead.
 const WEATHER_MAX_STALE_MS = 30 * 60 * 1000;
+// How often a wallpaper that comes back into view may look up where it is.
+const LOCATION_RECHECK_MS = 60 * 60 * 1000;
 
 export function startApp(): void {
   const canvas = document.querySelector<HTMLCanvasElement>("#scene");
@@ -84,7 +92,7 @@ export function startApp(): void {
   });
   let requestGeolocation: (() => void) | null = null;
   const wantsPrompt =
-    overrides.location === null && loadSavedLocation(localStorage) === null;
+    overrides.location === null && loadSavedLocation(storage) === null;
   const prompt = wantsPrompt
     ? createPermissionPrompt(appMount, () => {
         toast.show("位置情報の案内を隠しました", () => {
@@ -134,7 +142,7 @@ export function startApp(): void {
   setupWakeLock();
 
   let currentLocation: GeoLocation =
-    overrides.location ?? loadSavedLocation(localStorage) ?? FALLBACK_LOCATION;
+    overrides.location ?? loadSavedLocation(storage) ?? FALLBACK_LOCATION;
   let currentWeather: WeatherSnapshot | null = null;
   let currentArrangementId: string | null = null;
 
@@ -195,7 +203,11 @@ export function startApp(): void {
   }
 
   async function refreshWeather(): Promise<void> {
-    const result = await fetchCurrentWeather(currentLocation);
+    const location = currentLocation;
+    const result = await fetchCurrentWeather(location);
+    // The location changed while this was in flight: its own fetch is on the
+    // way, and this answer may well arrive after it.
+    if (location !== currentLocation) return;
     if (result.ok) {
       currentWeather = result.snapshot;
     } else if (!shouldKeepStale(currentWeather, Date.now(), WEATHER_MAX_STALE_MS)) {
@@ -248,27 +260,51 @@ export function startApp(): void {
     if (!document.hidden) startPeriodicUpdates();
   }
 
-  // The geolocation API is only called from the prompt's button (a user
+  function moveTo(loc: GeoLocation): void {
+    currentLocation = loc;
+    saveLocation(storage, loc);
+    currentWeather = null; // the weather of the old location
+    applyScene();
+    renderFrame();
+    void refreshWeather();
+  }
+
+  // The permission dialog only ever opens from the prompt's button (a user
   // gesture): auto-requesting on load annoys first-time visitors and trips
-  // Chrome's no-gesture violation. Returning users ride the saved fix, and
-  // a URL-pinned location wins over everything — no GPS, no prompt.
+  // Chrome's no-gesture violation. Returning users start from the saved fix,
+  // and a URL-pinned location wins over everything — no GPS, no prompt.
   requestGeolocation = (): void => {
     prompt?.setState("pending");
     void requestLocation(navigator.geolocation).then((loc) => {
       if (loc) {
-        currentLocation = loc;
-        saveLocation(localStorage, loc);
         locationResolved = true;
         prompt?.hide();
         syncRestoreButton();
-        applyScene();
-        renderFrame();
-        void refreshWeather(); // the previous fetch (if any) was for the old location
+        moveTo(loc);
       } else {
         prompt?.setState("failed");
       }
     });
   };
+
+  // The saved fix would otherwise be final: with it there is no prompt, so a
+  // laptop taken to another city kept the sun and weather of the first one.
+  // Only where the permission already stands, so nobody is asked anything.
+  let locationCheckedAt = -Infinity;
+  async function followSavedLocation(): Promise<void> {
+    if (overrides.location || loadSavedLocation(storage) === null) return;
+    if (performance.now() - locationCheckedAt < LOCATION_RECHECK_MS) return;
+    locationCheckedAt = performance.now();
+    if (!(await isLocationGranted(navigator.permissions))) return;
+    const loc = await requestLocation(navigator.geolocation);
+    // About a kilometre: less changes neither the light nor the weather.
+    if (
+      loc &&
+      Math.hypot(loc.lat - currentLocation.lat, loc.lng - currentLocation.lng) > 0.01
+    ) {
+      moveTo(loc);
+    }
+  }
 
   // --- Periodic updates, paused while the tab/window is hidden (battery/CPU) ---
   let rafId: number | null = null;
@@ -345,11 +381,20 @@ export function startApp(): void {
       void refreshWeather();
       renderFrame();
       startPeriodicUpdates();
+      void followSavedLocation();
     }
   });
 
   // The weather request goes out in parallel with the 3D boot; if it lands
   // first, the first 3D frame already shows the real weather.
   void refreshWeather();
-  void bootScene(canvas);
+  void followSavedLocation();
+  bootScene(canvas).catch((error: unknown) => {
+    // No WebGL, or the Three.js chunk did not load. The clock, weather and
+    // flower card still work; say why there is no picture behind them.
+    console.error("3D scene failed to start", error);
+    document.querySelector(".loading-glow")?.remove();
+    const text = document.querySelector(".loading-text");
+    if (text) text.textContent = "3D表示を始められませんでした。再読み込みするか、別のブラウザでお試しください。";
+  });
 }

@@ -189,6 +189,9 @@ body {
 
 .loading-text {
   margin: 0;
+  max-width: 24em;
+  padding: 0 1.5rem;
+  text-align: center;
   color: #8a93aa;
   font: 0.8rem/1.4 system-ui, sans-serif;
   letter-spacing: 0.08em;

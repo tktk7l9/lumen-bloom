@@ -49,6 +49,23 @@ export function requestLocation(
   });
 }
 
+export interface PermissionsLike {
+  query(descriptor: { name: "geolocation" }): Promise<{ state: string }>;
+}
+
+/**
+ * Whether the browser would hand out the location without asking anyone.
+ * False wherever that can't be told (no Permissions API, query refused).
+ */
+export async function isLocationGranted(permissions: PermissionsLike | undefined): Promise<boolean> {
+  if (!permissions) return false;
+  try {
+    return (await permissions.query({ name: "geolocation" })).state === "granted";
+  } catch {
+    return false;
+  }
+}
+
 type StorageLike = Pick<Storage, "getItem" | "setItem">;
 
 export function saveLocation(storage: StorageLike, loc: GeoLocation): void {

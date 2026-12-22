@@ -5,6 +5,7 @@
 
 import { formatHud, type HudData } from "../engine/hudText";
 import { el } from "./dom";
+import { storage } from "./storage";
 
 export type { HudData } from "../engine/hudText";
 
@@ -27,7 +28,7 @@ export function createHud(
 ): Hud {
   const node = el("button", { type: "button", class: "hud" });
 
-  node.hidden = forced === null ? localStorage.getItem(DISMISS_KEY) !== null : !forced;
+  node.hidden = forced === null ? storage.getItem(DISMISS_KEY) !== null : !forced;
   let userHidden = forced === null && node.hidden;
   let lastData: HudData | null = null;
 
@@ -41,7 +42,7 @@ export function createHud(
   node.addEventListener("click", () => {
     node.hidden = true;
     userHidden = true;
-    localStorage.setItem(DISMISS_KEY, "1");
+    storage.setItem(DISMISS_KEY, "1");
     onUserHide();
   });
   mount.append(node);
@@ -55,7 +56,7 @@ export function createHud(
     show(): void {
       node.hidden = false;
       userHidden = false;
-      localStorage.removeItem(DISMISS_KEY);
+      storage.removeItem(DISMISS_KEY);
       paint();
     },
     focus(): void {

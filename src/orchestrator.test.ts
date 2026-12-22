@@ -93,6 +93,13 @@ function setReducedMotion(matches: boolean): void {
   });
 }
 
+function setPermission(state: string): void {
+  Object.defineProperty(navigator, "permissions", {
+    configurable: true,
+    value: { query: async () => ({ state }) },
+  });
+}
+
 function setHidden(hidden: boolean): void {
   Object.defineProperty(document, "hidden", { value: hidden, configurable: true });
   document.dispatchEvent(new Event("visibilitychange"));
@@ -161,6 +168,7 @@ beforeEach(() => {
     configurable: true,
     value: { getCurrentPosition },
   });
+  setPermission("prompt");
   vi.spyOn(console, "warn").mockImplementation(() => {});
 
   stage.applyProceduralEnvironment.mockClear();
@@ -463,6 +471,89 @@ describe("startApp", () => {
     startApp();
     expect(app().querySelector(".location-prompt")).toBeNull();
     expect(String(fetchMock.mock.calls[0][0])).toContain("latitude=51.5000");
+  });
+
+  it("a returning user who moved gets the new place once the permission stands", async () => {
+    localStorage.setItem("lumen-bloom:location", JSON.stringify({ lat: 51.5, lng: -0.12 }));
+    setPermission("granted");
+    startApp();
+    await boot();
+    expect(getCurrentPosition).toHaveBeenCalledTimes(1);
+    getCurrentPosition.mock.calls[0][0]({ coords: { latitude: 48.85, longitude: 2.35 } });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(String(fetchMock.mock.calls.at(-1)![0])).toContain("latitude=48.8500");
+    expect(JSON.parse(localStorage.getItem("lumen-bloom:location")!)).toEqual({ lat: 48.85, lng: 2.35 });
+
+    // Coming back into view asks again, at most once an hour.
+    setHidden(true);
+    setHidden(false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(getCurrentPosition).toHaveBeenCalledTimes(1);
+    setHidden(true);
+    await vi.advanceTimersByTimeAsync(61 * MIN);
+    setHidden(false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(getCurrentPosition).toHaveBeenCalledTimes(2);
+
+    // Same place, a few steps away: nothing to refetch.
+    const fetches = fetchMock.mock.calls.length;
+    getCurrentPosition.mock.calls[1][0]({ coords: { latitude: 48.851, longitude: 2.351 } });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetchMock.mock.calls.length).toBe(fetches);
+  });
+
+  it("never looks up the location by itself without a standing permission or against a pinned URL", async () => {
+    startApp(); // first visit, permission not given yet
+    localStorage.setItem("lumen-bloom:location", JSON.stringify({ lat: 51.5, lng: -0.12 }));
+    startApp(); // saved, but the permission was reset
+    setPermission("granted");
+    setUrl("?lat=1&lng=2");
+    startApp();
+    await boot();
+    expect(getCurrentPosition).not.toHaveBeenCalled();
+  });
+
+  it("ignores the old location's weather when it arrives after the move", async () => {
+    let answerTokyo!: (r: Response) => void;
+    fetchMock.mockImplementationOnce(() => new Promise<Response>((resolve) => (answerTokyo = resolve)));
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    startApp();
+    await user.click(getByRole(app(), "button", { name: "位置情報を使う" }));
+    fetchMock.mockResolvedValue(okResponse(weatherBody({ weather_code: 0, temperature_2m: 30 })));
+    getCurrentPosition.mock.calls[0][0]({ coords: { latitude: 1, longitude: 2 } });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(hud().textContent).toContain("晴れ 30°C");
+
+    answerTokyo(okResponse(weatherBody()));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(hud().textContent).toContain("晴れ 30°C");
+  });
+
+  it("says so when the 3D scene cannot start, and keeps the overlays working", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    veil()!.innerHTML = '<div class="loading-glow"></div><p class="loading-text">光を集めています…</p>';
+    stage.createRenderContext.mockImplementationOnce(() => {
+      throw new Error("Error creating WebGL context.");
+    });
+    startApp();
+    await boot();
+    expect(veil()!.textContent).toContain("3D表示を始められませんでした");
+    expect(veil()!.querySelector(".loading-glow")).toBeNull();
+    expect(hud().textContent).toContain("雨 18°C");
+  });
+
+  it("starts in a browser that blocks site data", async () => {
+    vi.spyOn(window, "localStorage", "get").mockImplementation(() => {
+      throw new DOMException("denied", "SecurityError");
+    });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    startApp();
+    await boot();
+    expect(stage.ctx.render).toHaveBeenCalled();
+    await user.click(getByRole(app(), "button", { name: /押すと隠します/ }));
+    expect(hud().hidden).toBe(true);
+    await user.click(getByRole(app(), "button", { name: "元に戻す" }));
+    expect(hud().hidden).toBe(false);
   });
 
   it("URL params pin the location, the centerpiece and the overlays", async () => {

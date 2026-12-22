@@ -4,6 +4,7 @@
 
 import { locationPromptCopy, type LocationPromptState } from "../engine/locationPromptCopy";
 import { el } from "./dom";
+import { storage } from "./storage";
 
 const DISMISS_KEY = "lumen-bloom:location-prompt-dismissed";
 
@@ -57,7 +58,7 @@ export function createPermissionPrompt(
   // and the restore button bring it back.
   closeButton.addEventListener("click", () => {
     node.hidden = true;
-    localStorage.setItem(DISMISS_KEY, "1");
+    storage.setItem(DISMISS_KEY, "1");
     onUserHide();
   });
   mount.append(node);
@@ -69,16 +70,16 @@ export function createPermissionPrompt(
       if (currentHandler) retryButton.removeEventListener("click", currentHandler);
       currentHandler = onRequest;
       retryButton.addEventListener("click", currentHandler);
-      if (localStorage.getItem(DISMISS_KEY) !== null) return;
+      if (storage.getItem(DISMISS_KEY) !== null) return;
       node.hidden = false;
     },
     setState,
     hide(): void {
       node.hidden = true;
     },
-    isUserHidden: () => localStorage.getItem(DISMISS_KEY) !== null,
+    isUserHidden: () => storage.getItem(DISMISS_KEY) !== null,
     restore(): void {
-      localStorage.removeItem(DISMISS_KEY);
+      storage.removeItem(DISMISS_KEY);
       setState("idle");
       node.hidden = false;
     },

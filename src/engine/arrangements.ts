@@ -5,6 +5,7 @@
 
 import type { VaseProfileOptions } from "./geometry/vaseProfile";
 
+/** Species, or a form of one that is built differently. Cut branches have a bark color. */
 export type FloraKind =
   | "sunflower"
   | "tulip"
@@ -17,10 +18,14 @@ export type FloraKind =
   | "mum"
   | "carnation"
   | "rose"
+  | "lisianthus"
   | "ranunculus"
   | "hydrangea"
+  | "annabelle"
   | "narcissus"
+  | "daffodil"
   | "lily"
+  | "uprightLily"
   | "lavender"
   | "kasumisou"
   | "rindou"
@@ -29,11 +34,10 @@ export type FloraKind =
   | "poppy"
   | "kikyou"
   | "iris"
+  | "hanashoubu"
   | "higanbana"
+  | "nerine"
   | "susuki"
-  | "camellia"
-  | "sazanka"
-  | "osmanthus"
   | "hellebore"
   | "clematis"
   | "shumeigiku"
@@ -48,29 +52,31 @@ export type FloraKind =
   | "amaryllis"
   | "asagao"
   | "gladiolus"
-  | "wisteria"
-  | "pine"
-  | "magnolia"
-  | "gardenia"
-  | "dogwood"
-  | "blossomBranch"
-  | "leafBranch"
-  | "berryBranch";
+  | BranchKind;
 
-/** Kinds built on the cut-branch rig — these carry a bark color. */
-export const BRANCH_KINDS: readonly FloraKind[] = [
-  "blossomBranch",
-  "leafBranch",
-  "berryBranch",
+export const BRANCH_KINDS = [
+  "ume",
+  "hakubai",
+  "sakura",
+  "momo",
+  "roubai",
+  "hanamizuki",
+  "momiji",
+  "doudan",
+  "eucalyptus",
+  "nanten",
+  "mimosa",
+  "murasakishikibu",
   "camellia",
   "sazanka",
+  "magnolia",
+  "gardenia",
   "osmanthus",
   "wisteria",
   "pine",
-  "magnolia",
-  "gardenia",
-  "dogwood",
-];
+] as const;
+
+export type BranchKind = (typeof BRANCH_KINDS)[number];
 
 export interface VaseStyle {
   kind: "glass" | "ceramic" | "metal";
@@ -173,7 +179,7 @@ export const ARRANGEMENTS: readonly Arrangement[] = [
     description:
       "厳寒の中、春に先駆けて香り高く咲く枝物。万葉集では桜より多く詠まれた花見の元祖。花言葉は「高潔」「忍耐」。",
     flora: {
-      kind: "blossomBranch",
+      kind: "ume",
       paletteHex: [0xe86a8a, 0xf0d24a],
       branchHex: 0x3a2d26,
       stemCount: 3,
@@ -190,7 +196,7 @@ export const ARRANGEMENTS: readonly Arrangement[] = [
     description:
       "日本の春の象徴。開花からわずか二週間ほどで散る儚さが古くから愛され、枝物として生けると室内でも小さな花見ができる。花言葉は「精神の美」。",
     flora: {
-      kind: "blossomBranch",
+      kind: "sakura",
       paletteHex: [0xf6cdd8, 0xe8b3c2],
       branchHex: 0x4a3a30,
       stemCount: 3,
@@ -207,7 +213,7 @@ export const ARRANGEMENTS: readonly Arrangement[] = [
     description:
       "秋の彩りを室内に持ち込む枝物。気温が下がると葉の中の糖がアントシアニンに変わり、緑から赤や橙へ染まる。花言葉は「大切な思い出」。",
     flora: {
-      kind: "leafBranch",
+      kind: "momiji",
       paletteHex: [0xc7472e, 0xe08a2e, 0xd6b23a],
       branchHex: 0x40332a,
       stemCount: 3,
@@ -224,7 +230,7 @@ export const ARRANGEMENTS: readonly Arrangement[] = [
     description:
       "「難を転ずる」に通じる縁起木として、正月飾りに使われ、鬼門にも植えられてきた冬の実もの。艶やかな赤い実は雪景色によく映える。花言葉は「福をなす」。",
     flora: {
-      kind: "berryBranch",
+      kind: "nanten",
       paletteHex: [0xc22b2a, 0x4e6b30],
       branchHex: 0x3d3128,
       stemCount: 3,
@@ -257,7 +263,7 @@ export const ARRANGEMENTS: readonly Arrangement[] = [
     description:
       "早春を告げる黄色いポンポンの枝物。3月8日の国際女性デーには感謝を込めて贈られる「ミモザの日」の花。銀葉との対比も美しい。花言葉は「感謝」「友情」。",
     flora: {
-      kind: "berryBranch",
+      kind: "mimosa",
       paletteHex: [0xf2c73a, 0x8a9a7b],
       branchHex: 0x5a4c3a,
       stemCount: 3,
@@ -322,7 +328,7 @@ export const ARRANGEMENTS: readonly Arrangement[] = [
     description:
       "夏の生け込みの定番となった枝物。涼やかな小さい緑の葉が風にそよぎ、水さえ替えれば一ヶ月近くもつ丈夫さで人気。秋には紅葉も楽しめる。花言葉は「上品」「節制」。",
     flora: {
-      kind: "leafBranch",
+      kind: "doudan",
       paletteHex: [0x4c7a34, 0x69984a, 0x3c6428],
       branchHex: 0x4a3c30,
       stemCount: 3,
@@ -499,7 +505,7 @@ export const ARRANGEMENTS: readonly Arrangement[] = [
     description:
       "年の瀬から早春にかけ、葉のない枝に蝋細工のような半透明の黄色い花を咲かせる。名に梅とつくがバラ科の梅とは別のロウバイ科で、甘い香りが強い。花言葉は「慈愛」「先見」。",
     flora: {
-      kind: "blossomBranch",
+      kind: "roubai",
       paletteHex: [0xf0cf4a, 0x8a3a3a],
       branchHex: 0x5a4a3c,
       stemCount: 3,
@@ -550,7 +556,7 @@ export const ARRANGEMENTS: readonly Arrangement[] = [
     description:
       "銀色がかった丸い葉が人気の枝物。オーストラリア原産でコアラの食樹として知られ、葉には清涼感のある香りがある。乾いても色と形が残り、冬のスワッグやリースの定番。花言葉は「再生」「思い出」。",
     flora: {
-      kind: "leafBranch",
+      kind: "eucalyptus",
       paletteHex: [0x8fa697, 0xa6b9ab, 0x7b937f],
       branchHex: 0x6b5a48,
       stemCount: 3,
@@ -567,7 +573,7 @@ export const ARRANGEMENTS: readonly Arrangement[] = [
     description:
       "ひな祭り(桃の節句)に飾る花木。古く中国から伝わり、邪気を払う力があると信じられてきた。梅より遅く桜より少し早く、濃い桃色の花を枝いっぱいに咲かせる。花言葉は「チャーミング」「私はあなたのとりこ」。",
     flora: {
-      kind: "blossomBranch",
+      kind: "momo",
       paletteHex: [0xf07aa6, 0xf6e2a0],
       branchHex: 0x5c4536,
       stemCount: 3,
@@ -584,7 +590,7 @@ export const ARRANGEMENTS: readonly Arrangement[] = [
     description:
       "春の花壇を明るくする黄色い水仙。副花冠が花びらと同じかそれ以上に長く突き出し、ラッパのように見える。英国ウェールズの国花でもある。花言葉は「尊敬」「報われぬ恋」。",
     flora: {
-      kind: "narcissus",
+      kind: "daffodil",
       paletteHex: [0xf2d24a, 0xe8961e],
       stemCount: 5,
       seed: 36,
@@ -664,7 +670,7 @@ export const ARRANGEMENTS: readonly Arrangement[] = [
     description:
       "梅雨の水辺を彩る、江戸時代に品種改良が進んだ日本の園芸花。花びらの付け根の黄色い筋が目印。端午の節句の菖蒲湯に使うショウブは別の植物。花言葉は「うれしい知らせ」「優雅」。",
     flora: {
-      kind: "iris",
+      kind: "hanashoubu",
       paletteHex: [0x6f55b8, 0xf2eef8, 0x9a7fcf],
       stemCount: 4,
       seed: 41,
@@ -680,7 +686,7 @@ export const ARRANGEMENTS: readonly Arrangement[] = [
     description:
       "北米原産のアメリカノリノキの園芸品種。咲き始めは淡い緑、やがて真っ白な手まり咲きになり、終わりにまた緑へ戻る。土の酸度で色が変わらない紫陽花。花言葉は「ひたむきな愛」「辛抱強い愛情」。",
     flora: {
-      kind: "hydrangea",
+      kind: "annabelle",
       paletteHex: [0xf4f4ec, 0xe8efd8, 0xf7f6f0],
       stemCount: 3,
       seed: 42,
@@ -696,7 +702,7 @@ export const ARRANGEMENTS: readonly Arrangement[] = [
     description:
       "初夏、杯のように上を向いて咲く橙色のユリ。花びらの付け根が細く、隙間が透けて見えることが名の由来。香りはほとんどない。花言葉は「注目を浴びる」「飾らぬ美」。",
     flora: {
-      kind: "lily",
+      kind: "uprightLily",
       paletteHex: [0xe8742a, 0xf2a036],
       stemCount: 3,
       seed: 43,
@@ -728,7 +734,7 @@ export const ARRANGEMENTS: readonly Arrangement[] = [
     description:
       "名にトルコとキキョウを持つが、北米原産のリンドウ科の花。日本で品種改良が進み、バラのような八重咲きが世界で人気になった。夏でも日持ちがよい。花言葉は「優美」「希望」。",
     flora: {
-      kind: "rose",
+      kind: "lisianthus",
       paletteHex: [0x7a5cc2, 0xf4f0ec, 0xc9b6e4],
       stemCount: 4,
       seed: 45,
@@ -809,7 +815,7 @@ export const ARRANGEMENTS: readonly Arrangement[] = [
     description:
       "秋、枝に沿って紫色の小さな実をびっしりとつける。名は『源氏物語』の作者・紫式部にちなむ。庭や花屋で見かけるのは、実つきのよい近縁のコムラサキが多い。花言葉は「聡明」「上品」「愛され上手」。",
     flora: {
-      kind: "berryBranch",
+      kind: "murasakishikibu",
       paletteHex: [0x8a4fb8, 0x6f8a44],
       branchHex: 0x5c4a3c,
       stemCount: 3,
@@ -842,7 +848,7 @@ export const ARRANGEMENTS: readonly Arrangement[] = [
     description:
       "「梅は百花の魁」と呼ばれ、寒さの底の一月から他の花に先駆けて開き、春を告げる。菅原道真が「東風吹かば」と詠んで別れを惜しんだのも、庭の梅と伝わる。花言葉は白梅が「気品」、紅梅が「優美」。",
     flora: {
-      kind: "blossomBranch",
+      kind: "hakubai",
       paletteHex: [0xf8f5ee, 0xe9c84a],
       branchHex: 0x3a2d26,
       stemCount: 3,
@@ -958,7 +964,7 @@ export const ARRANGEMENTS: readonly Arrangement[] = [
     description:
       "桜の後を継ぐように四月半ばから咲く。白や桃色の四枚の花びらに見えるのは苞で、本当の花は中央に集まる小さな粒。1912年に東京がワシントンへ桜を贈った返礼として、1915年にアメリカから届いた木でもある。花言葉は「返礼」「永続性」。",
     flora: {
-      kind: "dogwood",
+      kind: "hanamizuki",
       paletteHex: [0xefa9bd, 0x8fb04a],
       branchHex: 0x4f3f33,
       stemCount: 3,
@@ -1104,7 +1110,7 @@ export const ARRANGEMENTS: readonly Arrangement[] = [
     description:
       "南アフリカ原産のヒガンバナ科の球根花で、彼岸花によく似た花を秋に咲かせる。光が当たると花びらが宝石のようにきらめくことから、ダイヤモンドリリーの別名を持つ。切り花としての花もちもよい。花言葉は「また会う日を楽しみに」「華やか」。",
     flora: {
-      kind: "higanbana",
+      kind: "nerine",
       paletteHex: [0xf07aa6, 0xf5a0c0],
       stemCount: 5,
       seed: 68,

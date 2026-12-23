@@ -1,4 +1,8 @@
-import { DEFAULT_BOUQUET, layoutBouquet } from "./flowerLayout";
+import { type BouquetOptions, DEFAULT_BOUQUET, type StemLayout, layoutBouquet } from "./flowerLayout";
+
+/** Stems alone in the vase with tiny heads, which nothing pushes aside. */
+const singleStems = (options: Partial<BouquetOptions> = {}): StemLayout[] =>
+  [1, 2, 3, 4, 5, 6].flatMap((seed) => layoutBouquet({ stemCount: 1, seed, headRadiusM: 0.001, ...options }));
 
 describe("layoutBouquet", () => {
   it("is deterministic for a given seed", () => {
@@ -29,10 +33,10 @@ describe("layoutBouquet", () => {
   it("pivots on the rim edge: contact point at rim height near the neck radius", () => {
     for (const stem of layoutBouquet({ stemCount: 6, seed: 3 })) {
       const [rx, ry, rz] = stem.controlPoints[1];
-      expect(ry).toBeCloseTo(DEFAULT_BOUQUET.vaseRimYM - 0.006, 9);
+      expect(ry).toBeCloseTo(DEFAULT_BOUQUET.vaseRimYM - 0.004, 9);
       const r = Math.hypot(rx, rz);
-      expect(r).toBeGreaterThan(DEFAULT_BOUQUET.vaseNeckRadiusM * 0.8);
-      expect(r).toBeLessThanOrEqual(DEFAULT_BOUQUET.vaseNeckRadiusM * 0.93);
+      expect(r).toBeGreaterThan(DEFAULT_BOUQUET.vaseNeckRadiusM * 0.73);
+      expect(r).toBeLessThanOrEqual(DEFAULT_BOUQUET.vaseNeckRadiusM * 0.85);
     }
   });
 
@@ -45,21 +49,22 @@ describe("layoutBouquet", () => {
   });
 
   it("droops progressively: each free segment is less vertical than the last", () => {
-    for (const stem of layoutBouquet({ stemCount: 6, seed: 11 })) {
-      const [, rim, p1, p2, tip] = stem.controlPoints;
+    for (const stem of singleStems()) {
+      const [, rim, p1, p2] = stem.controlPoints;
       const rise = (a: readonly number[], b: readonly number[]): number => {
         const dy = b[1] - a[1];
         const dh = Math.hypot(b[0] - a[0], b[2] - a[2]);
         return dy / dh; // higher = more vertical
       };
       expect(rise(rim, p1)).toBeGreaterThan(rise(p1, p2));
-      expect(rise(p1, p2)).toBeGreaterThan(rise(p2, tip));
+      expect(rise(p1, p2)).toBeGreaterThan(rise(p2, stem.headPosition));
     }
   });
 
   it("droopScale 0 keeps the free stretch straight at the pivot angle", () => {
-    for (const stem of layoutBouquet({ stemCount: 6, seed: 11, droopScale: 0 })) {
-      const [foot, rim, , , tip] = stem.controlPoints;
+    for (const stem of singleStems({ droopScale: 0 })) {
+      const [foot, rim] = stem.controlPoints;
+      const tip = stem.headPosition;
       // Foot → rim and rim → tip are collinear: a rigid stem leaning on the rim.
       const a = [rim[0] - foot[0], rim[1] - foot[1], rim[2] - foot[2]];
       const b = [tip[0] - rim[0], tip[1] - rim[1], tip[2] - rim[2]];
@@ -104,50 +109,65 @@ describe("layoutBouquet", () => {
     expect(Math.max(...heights) - Math.min(...heights)).toBeGreaterThan(0.05);
   });
 
-  it("returns unit-length head directions pointing outward along the lean", () => {
-    for (const stem of layoutBouquet({ stemCount: 6, seed: 3 })) {
+  it("turns every face to the room, looking up within the species' range", () => {
+    for (const stem of layoutBouquet({ stemCount: 6, seed: 3, elevationDeg: [-10, 20] })) {
       const [dx, dy, dz] = stem.headDirection;
       expect(Math.hypot(dx, dy, dz)).toBeCloseTo(1, 9);
-      expect(dy).toBeGreaterThan(Math.sin((-25 * Math.PI) / 180) - 1e-9);
-      expect(dy).toBeLessThan(Math.sin((5 * Math.PI) / 180) + 1e-9);
-      const [rx, , rz] = stem.controlPoints[1];
-      expect(dx * rx + dz * rz).toBeGreaterThan(0);
+      expect(dy).toBeGreaterThanOrEqual(Math.sin((-10 * Math.PI) / 180) - 1e-9);
+      expect(dy).toBeLessThanOrEqual(Math.sin((20 * Math.PI) / 180) + 1e-9);
+      expect(dz).toBeGreaterThan(0.3);
+      // Sideways it follows the lean.
+      expect(dx * stem.controlPoints[1][0]).toBeGreaterThanOrEqual(0);
     }
   });
 
-  it("keeps petal count in the sunflower ray range (21-28)", () => {
-    for (const seed of [1, 2, 3, 4]) {
-      for (const stem of layoutBouquet({ stemCount: 5, seed })) {
-        expect(stem.petalCount).toBeGreaterThanOrEqual(21);
-        expect(stem.petalCount).toBeLessThanOrEqual(28);
-      }
+  it("varies the size of the heads a little around the species' usual one", () => {
+    const radii = layoutBouquet({ stemCount: 8, seed: 7, headRadiusM: 0.05 }).map((s) => s.headRadiusM);
+    for (const radius of radii) {
+      expect(radius).toBeGreaterThanOrEqual(0.05 * 0.84);
+      expect(radius).toBeLessThanOrEqual(0.05 * 1.16);
     }
+    expect(new Set(radii).size).toBe(8);
   });
 
-  it("keeps head radius in a plausible cut-flower range", () => {
-    for (const stem of layoutBouquet({ stemCount: 6, seed: 7 })) {
-      expect(stem.headRadiusM).toBeGreaterThanOrEqual(0.044);
-      expect(stem.headRadiusM).toBeLessThanOrEqual(0.09);
-    }
-  });
-
-  it("gives each stem one or two leaves on the above-rim stretch of the curve", () => {
+  it("gives each stem as many leaves as asked for, between the rim and the head", () => {
     const counts = new Set<number>();
     for (const seed of [1, 2, 3, 4, 5]) {
-      for (const stem of layoutBouquet({ stemCount: 4, seed })) {
+      for (const stem of layoutBouquet({ stemCount: 4, seed, leaves: [1, 2] })) {
         counts.add(stem.leaves.length);
         for (const leaf of stem.leaves) {
-          // The rim sits at 0.5-0.8 of the curve depending on stem length;
-          // leaves always land past it and before the head.
           expect(leaf.t).toBeGreaterThan(0.5);
-          expect(leaf.t).toBeLessThan(1);
-          expect(leaf.lengthM).toBeGreaterThan(0.06);
-          expect(leaf.lengthM).toBeLessThan(0.11);
+          expect(leaf.t).toBeLessThan(0.95);
+          expect(leaf.scale).toBeGreaterThan(0.6);
+          expect(leaf.scale).toBeLessThan(1.3);
         }
       }
     }
-    // Across several seeds both branch outcomes (1 leaf and 2 leaves) occur.
     expect(counts).toEqual(new Set([1, 2]));
+    expect(layoutBouquet({ leaves: [0, 0] }).every((s) => s.leaves.length === 0)).toBe(true);
+  });
+
+  it("moves heads apart until they no longer hide each other, and off the rim", () => {
+    for (const seed of [1, 2, 3, 4, 5]) {
+      const stems = layoutBouquet({ stemCount: 5, seed, headRadiusM: 0.05 });
+      stems.forEach((a, i) => {
+        expect(a.headPosition[1]).toBeGreaterThan(DEFAULT_BOUQUET.vaseRimYM + a.headRadiusM * 0.6);
+        for (const b of stems.slice(i + 1)) {
+          const apart = Math.hypot(a.headPosition[0] - b.headPosition[0], a.headPosition[1] - b.headPosition[1]);
+          expect(apart).toBeGreaterThan((a.headRadiusM + b.headRadiusM) * 0.45);
+        }
+      });
+    }
+  });
+
+  it("ends every stem in its head, coming from behind it", () => {
+    for (const stem of layoutBouquet({ stemCount: 5, seed: 2 })) {
+      const [neck, tip] = stem.controlPoints.slice(-2);
+      expect(tip).toEqual(stem.headPosition);
+      const along = tip.map((v, i) => v - neck[i]);
+      const cos = along.reduce((sum, v, i) => sum + v * stem.headDirection[i], 0) / Math.hypot(...along);
+      expect(cos).toBeCloseTo(1, 6);
+    }
   });
 
   it("colorSeed stays within [0, 1)", () => {

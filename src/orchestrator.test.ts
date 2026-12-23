@@ -52,6 +52,9 @@ vi.mock("./scene/stage", () => ({
 }));
 
 import { startApp } from "./orchestrator";
+import { installDialogStub } from "./test/dialog";
+
+installDialogStub();
 
 const TOKYO = { lat: 35.6762, lng: 139.6503 };
 const NOW = new Date("2026-06-15T03:00:00Z"); // 12:00 JST, daytime in Tokyo
@@ -568,6 +571,41 @@ describe("startApp", () => {
 
     await boot();
     expect(stage.rig.setArrangement).toHaveBeenCalledWith(findArrangement("tulip"));
+  });
+
+  it("a flower picked from the catalog goes into the vase, the card and the URL", async () => {
+    setUrl("?hud=0");
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    startApp();
+    await boot();
+    const weekly = arrangementForDate(NOW, TOKYO.lat);
+    const picked = findArrangement("amaryllis")!;
+    const card = () => getByRole(app(), "region", { name: /./ });
+
+    await user.click(getByRole(app(), "button", { name: "ほかの花を見る" }));
+    expect(getByRole(app(), "button", { name: `${weekly.name}今週の花` })).toBeTruthy();
+    await user.click(getByRole(app(), "button", { name: picked.name }));
+    expect(card().textContent).toContain(picked.description);
+    expect(stage.rig.setArrangement).toHaveBeenLastCalledWith(picked);
+    expect(window.location.search).toBe("?hud=0&obj=amaryllis");
+    expect(document.activeElement).toBe(getByRole(card(), "button", { name: "ほかの花を見る" }));
+
+    await user.click(getByRole(app(), "button", { name: "今週の花に戻す" }));
+    expect(card().textContent).toContain(weekly.description);
+    expect(stage.rig.setArrangement).toHaveBeenLastCalledWith(weekly);
+    expect(window.location.search).toBe("?hud=0");
+  });
+
+  it("a link to one flower can be left for this week's", async () => {
+    setUrl("?obj=amaryllis");
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    startApp();
+    await boot();
+
+    await user.click(getByRole(app(), "button", { name: "今週の花に戻す" }));
+    expect(stage.rig.setArrangement).toHaveBeenLastCalledWith(arrangementForDate(NOW, TOKYO.lat));
+    expect(window.location.search).toBe("");
+    expect(queryByRole(app(), "button", { name: "今週の花に戻す" })).toBeNull();
   });
 
   it("?t= shifts the clock and shows the moon phase at night", () => {

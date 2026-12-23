@@ -4,6 +4,7 @@ import {
   WEEK_MS,
   arrangementForDate,
   findArrangement,
+  flowerCalendar,
   monthCandidates,
 } from "./arrangements";
 import { DEFAULT_VASE_PROFILE } from "./geometry/vaseProfile";
@@ -158,5 +159,27 @@ describe("arrangementForDate", () => {
   it("defaults to the northern hemisphere when latitude is omitted", () => {
     const d = new Date(2026, 6, 8);
     expect(arrangementForDate(d).id).toBe(arrangementForDate(d, 35).id);
+  });
+});
+
+describe("flowerCalendar", () => {
+  it("runs twelve months from the given one", () => {
+    const calendar = flowerCalendar(new Date(2026, 10, 5));
+    expect(calendar.map((m) => m.month)).toEqual([11, 12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    expect(calendar[1].arrangements.map((a) => a.id)).toEqual(monthCandidates(11));
+  });
+
+  it("agrees with the weekly pick in both hemispheres", () => {
+    const date = new Date(2026, 6, 8);
+    for (const latitude of [35, -33.9]) {
+      const [thisMonth] = flowerCalendar(date, latitude);
+      expect(thisMonth.month).toBe(7);
+      expect(thisMonth.arrangements).toContain(arrangementForDate(date, latitude));
+    }
+  });
+
+  it("reaches every arrangement of the catalog", () => {
+    const listed = new Set(flowerCalendar(new Date(2026, 0, 1)).flatMap((m) => m.arrangements));
+    expect(ARRANGEMENTS.filter((a) => !listed.has(a)).map((a) => a.id)).toEqual([]);
   });
 });

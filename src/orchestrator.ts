@@ -5,7 +5,12 @@
 // can pin the location (?lat=&lng=), shift time (?t=), pick the centerpiece
 // (?obj=), or force the HUD (?hud=).
 
-import { arrangementForDate, findArrangement } from "./engine/arrangements";
+import {
+  arrangementForDate,
+  findArrangement,
+  flowerCalendar,
+  type Arrangement,
+} from "./engine/arrangements";
 import { moonPosition } from "./engine/astro/lunar";
 import { moonPhase } from "./engine/astro/moonphase";
 import { sunPosition } from "./engine/astro/solar";
@@ -19,13 +24,14 @@ import {
 } from "./engine/geolocation/geolocation";
 import { deriveSceneState } from "./engine/scene-state/sceneState";
 import { canRestorePrompt, restoreButtonVisible, type OverlayFlags } from "./engine/overlayState";
-import { parseUrlOverrides } from "./engine/urlState";
+import { parseUrlOverrides, withObjectId } from "./engine/urlState";
 import { afterNextPaint, yieldToMain } from "./engine/util/yieldToMain";
 import { fetchCurrentWeather } from "./engine/weather/client";
 import { shouldKeepStale } from "./engine/weather/staleness";
 import type { WeatherSnapshot } from "./engine/weather/types";
 import type { RenderContext } from "./scene/renderer";
 import type { SceneRig } from "./scene/scene";
+import { createFlowerCatalog } from "./ui/flowerCatalog";
 import { createHud } from "./ui/hud";
 import { createInfoCard } from "./ui/infoCard";
 import { createPermissionPrompt } from "./ui/permissionPrompt";
@@ -82,14 +88,27 @@ export function startApp(): void {
     });
     syncRestoreButton();
   });
-  const infoCard = createInfoCard(appMount, overrides.info, () => {
-    toast.show("花の説明を隠しました", () => {
-      infoCard.show();
+  const infoCard = createInfoCard(appMount, overrides.info, {
+    onUserHide: () => {
+      toast.show("花の説明を隠しました", () => {
+        infoCard.show();
+        syncRestoreButton();
+        infoCard.focus();
+      });
       syncRestoreButton();
-      infoCard.focus();
-    });
-    syncRestoreButton();
+    },
+    onOpenCatalog: () => {
+      const date = now();
+      const weekly = arrangementForDate(date, currentLocation.lat);
+      catalog.open({
+        months: flowerCalendar(date, currentLocation.lat),
+        weeklyId: weekly.id,
+        shownId: (pickedArrangement ?? weekly).id,
+      });
+    },
+    onBackToWeekly: () => pickArrangement(null),
   });
+  const catalog = createFlowerCatalog(appMount, pickArrangement);
   let requestGeolocation: (() => void) | null = null;
   const wantsPrompt =
     overrides.location === null && loadSavedLocation(storage) === null;
@@ -146,16 +165,28 @@ export function startApp(): void {
   let currentWeather: WeatherSnapshot | null = null;
   let currentArrangementId: string | null = null;
 
-  // ?obj= pins one arrangement; otherwise the weekly seasonal rotation
-  // decides, re-checked every applyScene so a wallpaper left running for
-  // weeks swaps its flowers when the week rolls over.
-  const pinnedArrangement = overrides.objectId ? findArrangement(overrides.objectId) : null;
+  // ?obj= or the catalog picks one arrangement; otherwise the weekly seasonal
+  // rotation decides, re-checked every applyScene so a wallpaper left running
+  // for weeks swaps its flowers when the week rolls over.
+  let pickedArrangement: Arrangement | null = overrides.objectId
+    ? findArrangement(overrides.objectId)
+    : null;
+
+  /** null goes back to the weekly rotation. The URL follows, so a reload or a shared link agrees. */
+  function pickArrangement(arrangement: Arrangement | null): void {
+    pickedArrangement = arrangement;
+    const { pathname, search, hash } = window.location;
+    const query = withObjectId(search, arrangement?.id ?? null);
+    window.history.replaceState(window.history.state, "", `${pathname}${query}${hash}`);
+    applyScene();
+    renderFrame();
+  }
 
   function applyScene(): void {
     const date = now();
 
-    const arrangement = pinnedArrangement ?? arrangementForDate(date, currentLocation.lat);
-    infoCard.render(arrangement.name, arrangement.description);
+    const arrangement = pickedArrangement ?? arrangementForDate(date, currentLocation.lat);
+    infoCard.render(arrangement.name, arrangement.description, pickedArrangement !== null);
 
     const sun = sunPosition(date, currentLocation);
     const phase = moonPhase(date);

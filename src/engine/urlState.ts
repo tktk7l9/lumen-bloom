@@ -52,3 +52,12 @@ export function parseUrlOverrides(search: string, nowMs: number): UrlOverrides {
 
   return { location, timeOffsetMs, objectId, hud: hudFlag, info: infoFlag };
 }
+
+/** The same query string with `obj=` set to `objectId`, or without it for null. */
+export function withObjectId(search: string, objectId: string | null): string {
+  const params = new URLSearchParams(search);
+  if (objectId === null) params.delete("obj");
+  else params.set("obj", objectId);
+  const query = params.toString();
+  return query === "" ? "" : `?${query}`;
+}

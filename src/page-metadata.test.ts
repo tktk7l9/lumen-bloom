@@ -15,6 +15,6 @@ describe("page metadata", () => {
   });
 
   it("gives the share image as an absolute URL", () => {
-    expect(attribute(/<meta property="og:image" content="([^"]+)"/)).toBe(`${SITE_URL}/ogp.png`);
+    expect(attribute(/<meta property="og:image" content="([^"]+)"/)).toBe(`${SITE_URL}/ogp.jpg`);
   });
 });

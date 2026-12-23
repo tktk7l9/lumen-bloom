@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "A procedural 3D vase wallpaper that mirrors the real-time sun position and weather at your location",
+  "description": "A photographic 3D wallpaper: a procedural vase on a window sill, lit by the real sun and weather at your location",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",

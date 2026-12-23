@@ -1,7 +1,7 @@
 {
   "name": "Lumen Bloom — 太陽と天気を映す花瓶",
   "short_name": "Lumen Bloom",
-  "description": "現在地の太陽位置と天気をリアルタイムに映す、プロシージャル花瓶の3Dウォールペーパー。",
+  "description": "窓辺の花瓶に、現在地の太陽・月と天気をそのまま映す3Dウォールペーパー。",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

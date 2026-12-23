@@ -1,8 +1,9 @@
 // WMO weather-code interpretation → coarse condition bucket, and
-// condition → scene mood mapping. See https://open-meteo.com/en/docs
+// condition → what it does to the scene. See https://open-meteo.com/en/docs
 // ("WMO Weather interpretation codes") for the code table.
 
-import type { WeatherCondition, WeatherMood, WeatherSnapshot } from "./types";
+import { clamp } from "../util/clamp";
+import type { WeatherCondition, WeatherLook, WeatherSnapshot } from "./types";
 
 export function wmoToCondition(code: number): WeatherCondition {
   if (code === 0) return "clear";
@@ -14,36 +15,54 @@ export function wmoToCondition(code: number): WeatherCondition {
   return "cloudy"; // unassigned WMO code — a neutral, plausible fallback
 }
 
-type MoodBase = Omit<WeatherMood, "particleIntensity">;
+type SkyLook = Pick<WeatherLook, "direct" | "veil" | "sky" | "cloud" | "haze">;
 
-// Overcast conditions keep a blue cast and a healthy sun multiplier on
-// purpose: cloudy is the single most common state the wallpaper will sit
-// in, and a fully desaturated grey preset made the whole scene look drab
-// the moment the first real weather fetch replaced the clear-sky default.
-const MOODS: Record<WeatherCondition, MoodBase> = {
-  clear: { ambientTintHex: 0x223047, skyTintHex: 0x8fa3c0, fogDensityMultiplier: 0.7, sunIntensityMultiplier: 1.0, particle: "none", lightning: false },
-  cloudy: { ambientTintHex: 0x334059, skyTintHex: 0x8494ab, fogDensityMultiplier: 1.15, sunIntensityMultiplier: 0.72, particle: "none", lightning: false },
-  fog: { ambientTintHex: 0x3a4351, skyTintHex: 0x9099a4, fogDensityMultiplier: 2.2, sunIntensityMultiplier: 0.5, particle: "none", lightning: false },
-  rain: { ambientTintHex: 0x243040, skyTintHex: 0x5d6a7a, fogDensityMultiplier: 1.5, sunIntensityMultiplier: 0.5, particle: "rain", lightning: false },
-  snow: { ambientTintHex: 0x414a5a, skyTintHex: 0x949ba7, fogDensityMultiplier: 1.35, sunIntensityMultiplier: 0.55, particle: "snow", lightning: false },
-  storm: { ambientTintHex: 0x1a2029, skyTintHex: 0x3d4552, fogDensityMultiplier: 1.9, sunIntensityMultiplier: 0.3, particle: "rain", lightning: true },
+const CLEAR: SkyLook = { direct: 1, veil: 0, sky: 1, cloud: 0, haze: 0 };
+
+// Under rain, snow and fog the sun does not get through at all; the soft
+// light of the whole sky is what is left.
+const SKIES: Record<Exclude<WeatherCondition, "cloudy">, SkyLook> = {
+  clear: CLEAR,
+  fog: { direct: 0, veil: 1, sky: 0.85, cloud: 1, haze: 0.8 },
+  rain: { direct: 0, veil: 1, sky: 0.62, cloud: 1, haze: 0.3 },
+  snow: { direct: 0, veil: 1, sky: 0.8, cloud: 1, haze: 0.45 },
+  storm: { direct: 0, veil: 1, sky: 0.3, cloud: 1, haze: 0.35 },
 };
 
+/**
+ * Cloudy is the state the wallpaper sits in most often, and it runs from a
+ * few clouds to a closed sky, so it follows the measured cloud cover.
+ */
+function cloudySky(cover: number): SkyLook {
+  const thick = cover * cover;
+  return { direct: 1 - 0.85 * thick, veil: thick, sky: 1 - 0.18 * thick, cloud: cover, haze: 0.08 * cover };
+}
+
 const PRECIPITATION_FOR_FULL_INTENSITY_MM = 5;
+/** Even a trace of rain or snow should be visible as such. */
+const MIN_PRECIPITATION = 0.25;
+/** Ice starts on the panes at freezing and covers their edges at −6 °C. */
+const FROST_RANGE_C = 6;
 
-function clamp01(x: number): number {
-  return Math.min(1, Math.max(0, x));
-}
-
-/** Weather snapshot → scene mood. Particle intensity ramps up to 5mm/h precipitation. */
-export function conditionToMood(snapshot: WeatherSnapshot): WeatherMood {
-  const base = MOODS[snapshot.condition];
-  const particleIntensity =
-    base.particle === "none" ? 0 : clamp01(snapshot.precipitationMm / PRECIPITATION_FOR_FULL_INTENSITY_MM);
-  return { ...base, particleIntensity };
-}
-
-/** Used when the weather API has never once succeeded — no particles, clear-sky tone. */
-export function neutralMood(): WeatherMood {
-  return { ...MOODS.clear, particleIntensity: 0 };
+/** Weather snapshot → scene look; null means the weather is not known, shown as a clear sky. */
+export function weatherLook(snapshot: WeatherSnapshot | null): WeatherLook {
+  if (!snapshot) {
+    return { ...CLEAR, rain: 0, snow: 0, snowCover: 0, frost: 0, lightning: false };
+  }
+  const { condition, temperatureC } = snapshot;
+  const sky =
+    condition === "cloudy" ? cloudySky(clamp(snapshot.cloudCoverPct / 100, 0, 1)) : SKIES[condition];
+  const precipitation = clamp(
+    snapshot.precipitationMm / PRECIPITATION_FOR_FULL_INTENSITY_MM,
+    MIN_PRECIPITATION,
+    1,
+  );
+  return {
+    ...sky,
+    rain: condition === "rain" || condition === "storm" ? precipitation : 0,
+    snow: condition === "snow" ? precipitation : 0,
+    snowCover: condition === "snow" ? 1 : 0,
+    frost: clamp(-temperatureC / FROST_RANGE_C, 0, 1),
+    lightning: condition === "storm",
+  };
 }

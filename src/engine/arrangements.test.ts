@@ -1,6 +1,7 @@
 import {
   ARRANGEMENTS,
   BRANCH_KINDS,
+  type FloraKind,
   WEEK_MS,
   arrangementForDate,
   findArrangement,
@@ -38,7 +39,7 @@ describe("arrangements catalog", () => {
 
   it("branch kinds carry a bark color", () => {
     for (const a of ARRANGEMENTS) {
-      if (BRANCH_KINDS.includes(a.flora.kind)) expect(a.flora.branchHex).toBeGreaterThan(0);
+      if ((BRANCH_KINDS as readonly FloraKind[]).includes(a.flora.kind)) expect(a.flora.branchHex).toBeGreaterThan(0);
     }
   });
 });

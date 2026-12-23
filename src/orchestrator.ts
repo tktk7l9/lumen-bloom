@@ -29,8 +29,7 @@ import { afterNextPaint, yieldToMain } from "./engine/util/yieldToMain";
 import { fetchCurrentWeather } from "./engine/weather/client";
 import { shouldKeepStale } from "./engine/weather/staleness";
 import type { WeatherSnapshot } from "./engine/weather/types";
-import type { RenderContext } from "./scene/renderer";
-import type { SceneRig } from "./scene/scene";
+import type { Stage } from "./scene/stage";
 import { createFlowerCatalog } from "./ui/flowerCatalog";
 import { createHud } from "./ui/hud";
 import { createInfoCard } from "./ui/infoCard";
@@ -44,9 +43,9 @@ import { setupWakeLock } from "./ui/wakeLock";
 const FALLBACK_LOCATION: GeoLocation = { lat: 35.6762, lng: 139.6503 }; // Tokyo
 
 const SUN_UPDATE_INTERVAL_SEC = 1;
-// Under reduced motion there's no per-frame loop at all, so the sun is
-// refreshed on a plain timer instead — slower is fine, since a value that
-// moves this little is indistinguishable at 1s vs 5min granularity anyway.
+// Under reduced motion the loop stops once a picture is finished, so the
+// sun is refreshed on a plain timer instead — slower is fine, since a value
+// that moves this little is indistinguishable at 1s vs 5min granularity anyway.
 const SUN_REDUCED_MOTION_REFRESH_MS = 5 * 60 * 1000;
 const HUD_REFRESH_MS = 30 * 1000;
 const WEATHER_POLL_MS = 12 * 60 * 1000;
@@ -56,6 +55,11 @@ const WEATHER_POLL_MS = 12 * 60 * 1000;
 const WEATHER_MAX_STALE_MS = 30 * 60 * 1000;
 // How often a wallpaper that comes back into view may look up where it is.
 const LOCATION_RECHECK_MS = 60 * 60 * 1000;
+// The first picture gets better with every pass. The veil lifts once it is
+// past the rough stage, or after a moment on a device that is slow at it.
+const VEIL_PASSES = 12;
+const VEIL_MIN_PASSES = 3;
+const VEIL_MAX_MS = 1500;
 
 export function startApp(): void {
   const canvas = document.querySelector<HTMLCanvasElement>("#scene");
@@ -156,8 +160,7 @@ export function startApp(): void {
 
   // The 3D stage is built by bootScene() below, spread over several tasks.
   // Until it lands, applyScene() only updates the DOM overlays.
-  let ctx: RenderContext | null = null;
-  let rig: SceneRig | null = null;
+  let stage: Stage | null = null;
   setupWakeLock();
 
   let currentLocation: GeoLocation =
@@ -179,7 +182,7 @@ export function startApp(): void {
     const query = withObjectId(search, arrangement?.id ?? null);
     window.history.replaceState(window.history.state, "", `${pathname}${query}${hash}`);
     applyScene();
-    renderFrame();
+    wake();
   }
 
   function applyScene(): void {
@@ -190,19 +193,21 @@ export function startApp(): void {
 
     const sun = sunPosition(date, currentLocation);
     const phase = moonPhase(date);
-    if (rig) {
+    if (stage) {
       if (arrangement.id !== currentArrangementId) {
         currentArrangementId = arrangement.id;
-        rig.setArrangement(arrangement);
+        stage.setArrangement(arrangement);
       }
       // Every applyScene, not just on arrangement swap — the day-in-week
       // keeps advancing even while the arrangement itself stays the same.
-      rig.setBloomStage(bloomStageForDate(date));
+      stage.setBloomStage(bloomStageForDate(date));
       const moon = {
         position: moonPosition(date, currentLocation),
         illumination: phase.illumination,
       };
-      rig.applySceneState(deriveSceneState(sun, currentWeather, moon));
+      stage.setScene(
+        deriveSceneState({ sun, moon, weather: currentWeather, latitude: currentLocation.lat, date }),
+      );
     }
     hud.render({
       now: date,
@@ -210,12 +215,6 @@ export function startApp(): void {
       arrangementName: arrangement.name,
       moonPhaseName: sun.apparentAltitude < -6 ? phase.name : null,
     });
-  }
-
-  function renderFrame(): void {
-    if (!ctx) return;
-    ctx.resize();
-    ctx.render();
   }
 
   // The loading veil (index.html) paints instantly via CSS; this fades it
@@ -245,7 +244,7 @@ export function startApp(): void {
       currentWeather = null;
     }
     applyScene();
-    renderFrame();
+    wake();
   }
 
   // Text overlays first (they are the page's first contentful/largest
@@ -256,38 +255,34 @@ export function startApp(): void {
 
   // Staged 3D boot: each step runs in its own task so no single task holds
   // the main thread for the whole Three.js startup. The loading veil stays
-  // up until the first full frame is on screen, so the finished look is
-  // unchanged.
+  // up until the first picture has taken shape.
   async function bootScene(target: HTMLCanvasElement): Promise<void> {
-    const [{ applyProceduralEnvironment, createRenderContext, createSceneRig, generateRoomSurfaces }] =
-      await Promise.all([stageModule, afterNextPaint(window)]);
-    const context = createRenderContext(target);
-    await yieldToMain(window);
-    applyProceduralEnvironment(context.renderer, context.scene);
-    await yieldToMain(window);
-    const surfaces = await generateRoomSurfaces(() => yieldToMain(window));
-    rig = createSceneRig(context, surfaces, reducedMotion);
+    const [{ createStage }] = await Promise.all([stageModule, afterNextPaint(window)]);
+    const yieldBetween = (): Promise<void> => yieldToMain(window);
+    const created = await createStage(target, { reducedMotion, yieldBetween });
+    stage = created;
     applyScene();
-    await yieldToMain(window);
+    created.resize();
+    await yieldBetween();
     // Link every shader the first frame needs up front, off the main thread
     // where KHR_parallel_shader_compile is available; without it this
-    // behaves like the old synchronous first frame.
-    context.resize();
+    // behaves like a synchronous first frame.
     try {
-      await context.precompile(() => yieldToMain(window));
+      await created.precompile();
     } catch (error) {
       // Precompile is only a speed-up: if it fails (driver quirk, a new
-      // material type the shadow stand-ins don't cover), the first render()
-      // still links whatever is missing synchronously, as before.
+      // material type the shadow stand-ins don't cover), the first frame
+      // still links whatever is missing synchronously.
       console.warn("Shader precompile failed; continuing without it", error);
     }
-    // Published only now, so a weather/GPS update landing mid-boot can't
-    // trigger a render (and a synchronous shader link) ahead of precompile.
-    ctx = context;
-    window.addEventListener("resize", renderFrame);
-    renderFrame();
-    hideLoadingVeil();
+    window.addEventListener("resize", () => {
+      created.resize();
+      wake();
+    });
+    // From here on the loop may draw; before, a weather/GPS update landing
+    // mid-boot must not trigger a synchronous shader link ahead of precompile.
     booted = true;
+    veilSince = performance.now();
     if (!document.hidden) startPeriodicUpdates();
   }
 
@@ -296,7 +291,7 @@ export function startApp(): void {
     saveLocation(storage, loc);
     currentWeather = null; // the weather of the old location
     applyScene();
-    renderFrame();
+    wake();
     void refreshWeather();
   }
 
@@ -343,36 +338,56 @@ export function startApp(): void {
   let sunIntervalId: number | null = null;
   let hudIntervalId: number | null = null;
   let booted = false;
+  /** When the first picture was begun; null once the veil has been lifted. */
+  let veilSince: number | null = null;
   let last = performance.now();
   let sunAccumulatorSec = 0;
   let frameAccumulatorSec = 0;
 
+  /** Start drawing again after a change; a no-op while the loop is running. */
+  function wake(): void {
+    if (!booted || document.hidden || rafId !== null) return;
+    last = performance.now();
+    rafId = requestAnimationFrame(tick);
+  }
+
+  function liftVeil(current: Stage): void {
+    if (veilSince === null || current.passes < VEIL_MIN_PASSES) return;
+    const ready = current.passes >= Math.min(VEIL_PASSES, current.passesNeeded);
+    if (!ready && performance.now() - veilSince < VEIL_MAX_MS) return;
+    veilSince = null;
+    hideLoadingVeil();
+  }
+
   function tick(nowMs: number): void {
+    rafId = null;
+    if (!stage) return;
     const dt = Math.min(0.1, (nowMs - last) / 1000);
     last = nowMs;
 
-    // Adaptive frame rate: 30fps while something is visibly moving
-    // (particles, lightning, a lighting transition), 10fps for the idle
-    // drift of sun and breeze — a big main-thread/battery win for a
-    // wallpaper that spends most of its life doing almost nothing.
+    // Adaptive frame rate: every frame while a picture is being made or
+    // faded in, 30fps for rain and snow, 10fps for the slow drift outside —
+    // a big battery win for a wallpaper that spends most of its life doing
+    // almost nothing. 0 means nothing is left to draw (reduced motion).
     frameAccumulatorSec += dt;
-    const targetFps = rig?.wantsHighFps() ? 30 : 10;
-    if (frameAccumulatorSec < 1 / targetFps) {
-      rafId = requestAnimationFrame(tick);
-      return;
-    }
+    const rate = stage.frameRate;
+    if (rate === 0) return;
+    rafId = requestAnimationFrame(tick);
+    // Half a frame of slack: at 60fps the timestamps jitter around 1/60s.
+    if (frameAccumulatorSec < 1 / rate - 0.008) return;
     const step = frameAccumulatorSec;
     frameAccumulatorSec = 0;
 
-    sunAccumulatorSec += step;
-    if (sunAccumulatorSec >= SUN_UPDATE_INTERVAL_SEC) {
-      sunAccumulatorSec = 0;
-      applyScene();
+    if (!reducedMotion) {
+      sunAccumulatorSec += step;
+      if (sunAccumulatorSec >= SUN_UPDATE_INTERVAL_SEC) {
+        sunAccumulatorSec = 0;
+        applyScene();
+      }
     }
 
-    rig?.update(step);
-    ctx?.render();
-    rafId = requestAnimationFrame(tick);
+    stage.frame(step);
+    liftVeil(stage);
   }
 
   function startPeriodicUpdates(): void {
@@ -381,13 +396,11 @@ export function startApp(): void {
     if (reducedMotion) {
       sunIntervalId = window.setInterval(() => {
         applyScene();
-        renderFrame();
+        wake();
       }, SUN_REDUCED_MOTION_REFRESH_MS);
-    } else {
-      last = performance.now();
-      sunAccumulatorSec = 0;
-      rafId = requestAnimationFrame(tick);
     }
+    sunAccumulatorSec = 0;
+    wake();
   }
 
   function stopPeriodicUpdates(): void {
@@ -410,7 +423,6 @@ export function startApp(): void {
     } else {
       applyScene();
       void refreshWeather();
-      renderFrame();
       startPeriodicUpdates();
       void followSavedLocation();
     }

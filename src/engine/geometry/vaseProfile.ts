@@ -22,12 +22,15 @@ export const DEFAULT_VASE_PROFILE: VaseProfileOptions = {
 
 export type ProfilePoint = readonly [radius: number, y: number];
 
-interface Knot {
+/** Radius `r` at the height fraction `t`; the silhouette eases from one to the next. */
+export interface ProfileKnot {
   t: number;
   r: number;
 }
 
-function knots(o: VaseProfileOptions): Knot[] {
+/** The five points that define the silhouette, foot to rim. */
+export function vaseKnots(opts?: Partial<VaseProfileOptions>): readonly ProfileKnot[] {
+  const o: VaseProfileOptions = { ...DEFAULT_VASE_PROFILE, ...opts };
   return [
     { t: 0, r: o.baseRadiusM },
     { t: 0.1, r: o.baseRadiusM * 1.04 },
@@ -44,7 +47,7 @@ function knots(o: VaseProfileOptions): Knot[] {
  * it exists only so the function has a well-typed return with no
  * unreachable fallback branch for the knot spacing to leave untested).
  */
-function radiusAt(t: number, ks: readonly Knot[]): number {
+function radiusAt(t: number, ks: readonly ProfileKnot[]): number {
   let result = ks[ks.length - 1].r;
   for (let i = 0; i < ks.length - 1; i++) {
     const a = ks[i];
@@ -62,7 +65,7 @@ function radiusAt(t: number, ks: readonly Knot[]): number {
 /** Sample the vase's [radius, y] silhouette from base (y=0) to rim (y=heightM). */
 export function vaseProfile(opts?: Partial<VaseProfileOptions>): readonly ProfilePoint[] {
   const o: VaseProfileOptions = { ...DEFAULT_VASE_PROFILE, ...opts };
-  const ks = knots(o);
+  const ks = vaseKnots(o);
   const n = Math.max(4, Math.floor(o.segments));
   const points: ProfilePoint[] = [];
   for (let i = 0; i <= n; i++) {

@@ -14,42 +14,21 @@ import { sunPosition } from "./engine/astro/solar";
 import { moonPhase } from "./engine/astro/moonphase";
 
 const stage = vi.hoisted(() => {
-  const ctx = {
-    renderer: {},
-    scene: {},
-    resize: vi.fn(),
-    render: vi.fn(),
-    precompile: vi.fn(async (yieldBetween: () => Promise<void>) => {
-      await yieldBetween();
-    }),
-  };
-  const rig = {
-    update: vi.fn(),
-    applySceneState: vi.fn(),
+  const fake = {
     setArrangement: vi.fn(),
     setBloomStage: vi.fn(),
-    wantsHighFps: vi.fn(() => false),
+    setScene: vi.fn(),
+    resize: vi.fn(),
+    precompile: vi.fn(async () => {}),
+    frame: vi.fn(),
+    passes: 0,
+    passesNeeded: 96,
+    frameRate: 10,
   };
-  return {
-    ctx,
-    rig,
-    applyProceduralEnvironment: vi.fn(),
-    createRenderContext: vi.fn(() => ctx),
-    createSceneRig: vi.fn(() => rig),
-    surfaces: { cedar: {}, plaster: {} },
-    generateRoomSurfaces: vi.fn(async (pause: () => Promise<void>) => {
-      await pause();
-      return stage.surfaces;
-    }),
-  };
+  return { ...fake, createStage: vi.fn() };
 });
 
-vi.mock("./scene/stage", () => ({
-  applyProceduralEnvironment: stage.applyProceduralEnvironment,
-  createRenderContext: stage.createRenderContext,
-  createSceneRig: stage.createSceneRig,
-  generateRoomSurfaces: stage.generateRoomSurfaces,
-}));
+vi.mock("./scene/stage", () => ({ createStage: stage.createStage }));
 
 import { startApp } from "./orchestrator";
 import { installDialogStub } from "./test/dialog";
@@ -130,7 +109,7 @@ function veil(): HTMLElement | null {
 
 /** Run the staged boot to completion (paint fallback + yields + precompile). */
 async function boot(): Promise<void> {
-  await vi.advanceTimersByTimeAsync(300);
+  await vi.advanceTimersByTimeAsync(500);
 }
 
 beforeEach(() => {
@@ -174,20 +153,23 @@ beforeEach(() => {
   setPermission("prompt");
   vi.spyOn(console, "warn").mockImplementation(() => {});
 
-  stage.applyProceduralEnvironment.mockClear();
-  stage.createRenderContext.mockClear();
-  stage.createSceneRig.mockClear();
-  stage.ctx.resize.mockClear();
-  stage.ctx.render.mockClear();
-  stage.ctx.precompile.mockClear();
-  stage.ctx.precompile.mockImplementation(async (yieldBetween: () => Promise<void>) => {
-    await yieldBetween();
+  for (const mock of [stage.setArrangement, stage.setBloomStage, stage.setScene, stage.resize]) {
+    mock.mockClear();
+  }
+  stage.precompile.mockReset().mockResolvedValue(undefined);
+  stage.createStage
+    .mockReset()
+    .mockImplementation(async (_canvas: unknown, options: { yieldBetween: () => Promise<void> }) => {
+      await options.yieldBetween();
+      return stage;
+    });
+  // Every frame adds a pass to the picture.
+  stage.passes = 0;
+  stage.passesNeeded = 96;
+  stage.frameRate = 60;
+  stage.frame.mockReset().mockImplementation(() => {
+    stage.passes += 1;
   });
-  stage.rig.update.mockClear();
-  stage.rig.applySceneState.mockClear();
-  stage.rig.setArrangement.mockClear();
-  stage.rig.setBloomStage.mockClear();
-  stage.rig.wantsHighFps.mockReturnValue(false);
 });
 
 afterEach(() => {
@@ -203,7 +185,7 @@ describe("startApp", () => {
   it("does nothing when the page has no canvas or mount", () => {
     document.body.innerHTML = '<div id="app"></div>';
     startApp();
-    expect(stage.createRenderContext).not.toHaveBeenCalled();
+    expect(stage.createStage).not.toHaveBeenCalled();
     expect(app().childElementCount).toBe(0);
   });
 
@@ -216,27 +198,28 @@ describe("startApp", () => {
     );
     expect(hud().textContent).toMatch(/^\d{2}:\d{2} · /);
     expect(hud().textContent).toContain(expected.name);
-    expect(stage.createRenderContext).not.toHaveBeenCalled();
+    expect(stage.createStage).not.toHaveBeenCalled();
     expect(veil()?.classList.contains("loading--done")).toBe(false);
 
     await boot();
 
-    expect(stage.createRenderContext).toHaveBeenCalledWith(document.getElementById("scene"));
-    expect(stage.applyProceduralEnvironment).toHaveBeenCalledWith(stage.ctx.renderer, stage.ctx.scene);
-    expect(stage.createSceneRig).toHaveBeenCalledWith(stage.ctx, stage.surfaces, false);
-    expect(stage.rig.setArrangement).toHaveBeenCalledWith(expected);
-    expect(stage.rig.setBloomStage).toHaveBeenCalled();
-    expect(stage.ctx.precompile).toHaveBeenCalled();
-    expect(stage.ctx.render).toHaveBeenCalled();
+    expect(stage.createStage).toHaveBeenCalledWith(
+      document.getElementById("scene"),
+      expect.objectContaining({ reducedMotion: false }),
+    );
+    expect(stage.setArrangement).toHaveBeenCalledWith(expected);
+    expect(stage.setBloomStage).toHaveBeenCalled();
+    expect(stage.precompile).toHaveBeenCalled();
+    expect(stage.frame).toHaveBeenCalled();
     expect(veil()?.classList.contains("loading--done")).toBe(true);
 
     await vi.advanceTimersByTimeAsync(700);
     expect(veil()).toBeNull();
 
     // The frame loop is running now.
-    const framesBefore = stage.rig.update.mock.calls.length;
+    const framesBefore = stage.frame.mock.calls.length;
     await vi.advanceTimersByTimeAsync(500);
-    expect(stage.rig.update.mock.calls.length).toBeGreaterThan(framesBefore);
+    expect(stage.frame.mock.calls.length).toBeGreaterThan(framesBefore);
   });
 
   it("shows the weather in the HUD once the fetch lands and feeds it to the scene", async () => {
@@ -247,12 +230,11 @@ describe("startApp", () => {
     await boot();
 
     expect(hud().textContent).toContain("雨 18°C");
-    const state = stage.rig.applySceneState.mock.calls.at(-1)![0];
-    expect(state.mood.particle).toBe("rain");
+    expect(stage.setScene.mock.calls.at(-1)![0].weather.rain).toBeGreaterThan(0);
   });
 
   it("boots even when the shader precompile fails", async () => {
-    stage.ctx.precompile.mockRejectedValue(new Error("driver quirk"));
+    stage.precompile.mockRejectedValue(new Error("driver quirk"));
     startApp();
     await boot();
 
@@ -260,7 +242,7 @@ describe("startApp", () => {
       "Shader precompile failed; continuing without it",
       expect.any(Error),
     );
-    expect(stage.ctx.render).toHaveBeenCalled();
+    expect(stage.frame).toHaveBeenCalled();
     expect(veil()?.classList.contains("loading--done")).toBe(true);
   });
 
@@ -280,19 +262,59 @@ describe("startApp", () => {
 
     await vi.advanceTimersByTimeAsync(12 * MIN); // 36 min old now
     expect(hud().textContent).not.toContain("雨");
-    expect(stage.rig.applySceneState.mock.calls.at(-1)![0].mood.particle).toBe("none");
+    expect(stage.setScene.mock.calls.at(-1)![0].weather.rain).toBe(0);
   });
 
-  it("under reduced motion refreshes on timers instead of a frame loop", async () => {
+  it("under reduced motion stops once the picture is finished and refreshes it on a timer", async () => {
     setReducedMotion(true);
+    stage.passesNeeded = 20;
+    stage.frame.mockImplementation(() => {
+      stage.passes += 1;
+      if (stage.passes >= 20) stage.frameRate = 0;
+    });
     startApp();
     await boot();
-    expect(stage.createSceneRig).toHaveBeenCalledWith(stage.ctx, stage.surfaces, true);
+    expect(stage.createStage).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ reducedMotion: true }),
+    );
+    expect(stage.frame).toHaveBeenCalledTimes(20);
+    await vi.advanceTimersByTimeAsync(4 * MIN);
+    expect(stage.frame).toHaveBeenCalledTimes(20);
 
-    const renders = stage.ctx.render.mock.calls.length;
-    await vi.advanceTimersByTimeAsync(5 * MIN);
-    expect(stage.rig.update).not.toHaveBeenCalled();
-    expect(stage.ctx.render.mock.calls.length).toBeGreaterThan(renders);
+    // The sun has moved enough for a new picture.
+    stage.setScene.mockImplementationOnce(() => {
+      stage.passes = 0;
+      stage.frameRate = 60;
+    });
+    await vi.advanceTimersByTimeAsync(MIN);
+    expect(stage.frame).toHaveBeenCalledTimes(40);
+  });
+
+  it("lifts the veil once the picture has taken shape, sooner or later", async () => {
+    startApp();
+    await vi.advanceTimersByTimeAsync(0);
+    while (stage.passes < 11) {
+      await vi.advanceTimersByTimeAsync(16);
+      expect(veil()?.classList.contains("loading--done")).toBe(false);
+    }
+    await vi.advanceTimersByTimeAsync(60);
+    expect(veil()?.classList.contains("loading--done")).toBe(true);
+  });
+
+  it("does not keep a slow device waiting behind the veil", async () => {
+    // One pass every 20 frames.
+    let frames = 0;
+    stage.frame.mockImplementation(() => {
+      frames += 1;
+      if (frames % 20 === 0) stage.passes += 1;
+    });
+    startApp();
+    await vi.advanceTimersByTimeAsync(1400);
+    expect(veil()?.classList.contains("loading--done")).toBe(false);
+    await vi.advanceTimersByTimeAsync(400);
+    expect(stage.passes).toBeLessThan(12);
+    expect(veil()?.classList.contains("loading--done")).toBe(true);
   });
 
   it("hiding the clock offers an undo toast that brings it back with focus", async () => {
@@ -535,9 +557,7 @@ describe("startApp", () => {
   it("says so when the 3D scene cannot start, and keeps the overlays working", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     veil()!.innerHTML = '<div class="loading-glow"></div><p class="loading-text">光を集めています…</p>';
-    stage.createRenderContext.mockImplementationOnce(() => {
-      throw new Error("Error creating WebGL context.");
-    });
+    stage.createStage.mockRejectedValueOnce(new Error("Error creating WebGL context."));
     startApp();
     await boot();
     expect(veil()!.textContent).toContain("3D表示を始められませんでした");
@@ -552,7 +572,7 @@ describe("startApp", () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     startApp();
     await boot();
-    expect(stage.ctx.render).toHaveBeenCalled();
+    expect(stage.frame).toHaveBeenCalled();
     await user.click(getByRole(app(), "button", { name: /押すと隠します/ }));
     expect(hud().hidden).toBe(true);
     await user.click(getByRole(app(), "button", { name: "元に戻す" }));
@@ -570,7 +590,7 @@ describe("startApp", () => {
     expect(String(fetchMock.mock.calls[0][0])).toContain("longitude=151.2100");
 
     await boot();
-    expect(stage.rig.setArrangement).toHaveBeenCalledWith(findArrangement("tulip"));
+    expect(stage.setArrangement).toHaveBeenCalledWith(findArrangement("tulip"));
   });
 
   it("a flower picked from the catalog goes into the vase, the card and the URL", async () => {
@@ -586,13 +606,13 @@ describe("startApp", () => {
     expect(getByRole(app(), "button", { name: `${weekly.name}今週の花` })).toBeTruthy();
     await user.click(getByRole(app(), "button", { name: picked.name }));
     expect(card().textContent).toContain(picked.description);
-    expect(stage.rig.setArrangement).toHaveBeenLastCalledWith(picked);
+    expect(stage.setArrangement).toHaveBeenLastCalledWith(picked);
     expect(window.location.search).toBe("?hud=0&obj=amaryllis");
     expect(document.activeElement).toBe(getByRole(card(), "button", { name: "ほかの花を見る" }));
 
     await user.click(getByRole(app(), "button", { name: "今週の花に戻す" }));
     expect(card().textContent).toContain(weekly.description);
-    expect(stage.rig.setArrangement).toHaveBeenLastCalledWith(weekly);
+    expect(stage.setArrangement).toHaveBeenLastCalledWith(weekly);
     expect(window.location.search).toBe("?hud=0");
   });
 
@@ -603,7 +623,7 @@ describe("startApp", () => {
     await boot();
 
     await user.click(getByRole(app(), "button", { name: "今週の花に戻す" }));
-    expect(stage.rig.setArrangement).toHaveBeenLastCalledWith(arrangementForDate(NOW, TOKYO.lat));
+    expect(stage.setArrangement).toHaveBeenLastCalledWith(arrangementForDate(NOW, TOKYO.lat));
     expect(window.location.search).toBe("");
     expect(queryByRole(app(), "button", { name: "今週の花に戻す" })).toBeNull();
   });
@@ -634,40 +654,38 @@ describe("startApp", () => {
 
     await boot();
     setHidden(true);
-    const frames = stage.rig.update.mock.calls.length;
+    const frames = stage.frame.mock.calls.length;
     await vi.advanceTimersByTimeAsync(1000);
-    expect(stage.rig.update.mock.calls.length).toBe(frames);
+    expect(stage.frame.mock.calls.length).toBe(frames);
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
     setHidden(false);
     expect(fetchMock).toHaveBeenCalledTimes(2);
     await vi.advanceTimersByTimeAsync(1000);
-    expect(stage.rig.update.mock.calls.length).toBeGreaterThan(frames);
+    expect(stage.frame.mock.calls.length).toBeGreaterThan(frames);
   });
 
   it("does not start the loop when the boot finishes in a hidden tab", async () => {
     startApp();
     Object.defineProperty(document, "hidden", { value: true, configurable: true });
     await boot();
-    expect(stage.ctx.render).toHaveBeenCalled();
-
     await vi.advanceTimersByTimeAsync(1000);
-    expect(stage.rig.update).not.toHaveBeenCalled();
+    expect(stage.frame).not.toHaveBeenCalled();
 
     setHidden(false);
     await vi.advanceTimersByTimeAsync(1000);
-    expect(stage.rig.update).toHaveBeenCalled();
+    expect(stage.frame).toHaveBeenCalled();
   });
 
   it("under reduced motion, hiding the tab stops the sun timer too", async () => {
     setReducedMotion(true);
     startApp();
     await boot();
-    stage.ctx.render.mockClear();
+    stage.setScene.mockClear();
 
     setHidden(true);
     await vi.advanceTimersByTimeAsync(20 * MIN);
-    expect(stage.ctx.render).not.toHaveBeenCalled();
+    expect(stage.setScene).not.toHaveBeenCalled();
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
@@ -675,38 +693,37 @@ describe("startApp", () => {
     document.body.innerHTML = '<canvas id="scene"></canvas><div id="app"></div>';
     startApp();
     await boot();
-    expect(stage.ctx.render).toHaveBeenCalled();
+    expect(stage.frame).toHaveBeenCalled();
     expect(veil()).toBeNull();
   });
 
-  it("runs at 30 fps while the scene is busy and 10 fps when idle", async () => {
+  it("draws only as often as the stage asks", async () => {
     startApp();
     await boot();
 
-    stage.rig.update.mockClear();
-    await vi.advanceTimersByTimeAsync(1000);
-    const idle = stage.rig.update.mock.calls.length;
-    expect(idle).toBeGreaterThanOrEqual(8);
-    expect(idle).toBeLessThanOrEqual(12);
-
-    stage.rig.wantsHighFps.mockReturnValue(true);
-    stage.rig.update.mockClear();
-    await vi.advanceTimersByTimeAsync(1000);
-    // The fake clock ticks frames at a flat 16 ms (not 16.67), so the 1/30 s
-    // budget needs three frames instead of two here: ~20 updates, not 30.
-    const busy = stage.rig.update.mock.calls.length;
-    expect(busy).toBeGreaterThanOrEqual(2 * idle);
-    expect(busy).toBeLessThanOrEqual(32);
+    const framesPerSecond = async (rate: number): Promise<number> => {
+      stage.frameRate = rate;
+      await vi.advanceTimersByTimeAsync(200);
+      stage.frame.mockClear();
+      await vi.advanceTimersByTimeAsync(1000);
+      return stage.frame.mock.calls.length;
+    };
+    // The fake clock ticks frames at a flat 16 ms.
+    expect(await framesPerSecond(60)).toBeGreaterThan(58);
+    expect(await framesPerSecond(30)).toBeGreaterThan(28);
+    expect(await framesPerSecond(30)).toBeLessThan(33);
+    expect(await framesPerSecond(10)).toBeGreaterThan(8);
+    expect(await framesPerSecond(10)).toBeLessThan(12);
   });
 
   it("re-renders on window resize once the stage is up", async () => {
     startApp();
     window.dispatchEvent(new Event("resize"));
-    expect(stage.ctx.resize).not.toHaveBeenCalled();
+    expect(stage.resize).not.toHaveBeenCalled();
 
     await boot();
-    stage.ctx.resize.mockClear();
+    stage.resize.mockClear();
     window.dispatchEvent(new Event("resize"));
-    expect(stage.ctx.resize).toHaveBeenCalledTimes(1);
+    expect(stage.resize).toHaveBeenCalledTimes(1);
   });
 });

@@ -115,7 +115,7 @@ body {
   position: absolute;
   right: 1.1rem;
   bottom: 3.4rem;
-  max-width: 19rem;
+  max-width: min(19rem, calc(100vw - 2.2rem));
   padding: 0.75rem 2.6rem 0.8rem 0.95rem;
   border-radius: 12px;
   background: rgba(10, 12, 20, 0.55);
@@ -154,6 +154,156 @@ body {
 
 .info-card .close:hover {
   color: #dde3f0;
+}
+
+.info-card .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1rem;
+  /* The 44px targets below overlap the card's padding instead of growing it. */
+  margin: 0.1rem 0 -0.7rem;
+}
+
+.info-card .actions button {
+  min-height: 2.75rem;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: #dde3f0;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 0.25em;
+  cursor: pointer;
+}
+
+.info-card .actions button[hidden] {
+  display: none;
+}
+
+.info-card .actions button:hover {
+  color: #ffffff;
+}
+
+/* The flower catalog, opened from the info card. */
+.catalog {
+  width: min(36rem, calc(100vw - 2rem));
+  max-height: min(44rem, calc(100dvh - 2rem));
+  padding: 0;
+  border: none;
+  border-radius: 14px;
+  background: #0c0f19;
+  color: #b6bfd3;
+  font: 0.82rem/1.6 system-ui, sans-serif;
+  overscroll-behavior: contain;
+}
+
+.catalog::backdrop {
+  background: rgba(3, 4, 10, 0.5);
+}
+
+.catalog-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.3rem 0.3rem 0.3rem 1.1rem;
+  background: #0c0f19;
+}
+
+.catalog h2 {
+  margin: 0;
+  color: #dde3f0;
+  font-size: 1rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+}
+
+.catalog h3 {
+  margin: 0 0 0.3rem;
+  color: #dde3f0;
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.catalog p {
+  margin: 0;
+  padding: 0 1.1rem;
+}
+
+.catalog .months {
+  display: grid;
+  gap: 1.1rem;
+  padding: 1rem 1.1rem 1.3rem;
+}
+
+.catalog ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(9.5rem, 100%), 1fr));
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.catalog button {
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.catalog .close {
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  font-size: 1.05rem;
+  line-height: 1;
+}
+
+.catalog li button {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.3rem 0.7rem;
+  border-radius: 8px;
+  background: rgba(203, 211, 230, 0.07);
+  color: #cbd3e6;
+  text-align: left;
+}
+
+.catalog button:hover {
+  background: rgba(203, 211, 230, 0.16);
+  color: #ffffff;
+}
+
+.catalog button:focus-visible {
+  /* Inside the box: the dialog clips what sticks out at its edges. */
+  outline-offset: -2px;
+}
+
+.catalog li button[aria-current="true"] {
+  background: rgba(203, 211, 230, 0.2);
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.catalog small {
+  margin-left: auto;
+  color: #aeb7cc;
+  font-size: 0.7rem;
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.catalog .swatch {
+  flex: none;
+  width: 0.75rem;
+  height: 0.75rem;
+  border-radius: 50%;
 }
 
 /* A soft breathing glow while the scene warms up (renderer init,

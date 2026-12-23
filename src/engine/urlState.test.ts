@@ -1,4 +1,4 @@
-import { parseUrlOverrides } from "./urlState";
+import { parseUrlOverrides, withObjectId } from "./urlState";
 
 const NOW = 1_784_000_000_000;
 
@@ -52,5 +52,14 @@ describe("parseUrlOverrides", () => {
     expect(parseUrlOverrides("?info=1", NOW).info).toBe(true);
     expect(parseUrlOverrides("?info=0", NOW).info).toBe(false);
     expect(parseUrlOverrides("?info=x", NOW).info).toBeNull();
+  });
+});
+
+describe("withObjectId", () => {
+  it("sets, replaces and removes obj= and keeps everything else", () => {
+    expect(withObjectId("", "tulip")).toBe("?obj=tulip");
+    expect(withObjectId("?lat=35&lng=139&obj=tulip", "rose")).toBe("?lat=35&lng=139&obj=rose");
+    expect(withObjectId("?obj=tulip&hud=0", null)).toBe("?hud=0");
+    expect(withObjectId("?obj=tulip", null)).toBe("");
   });
 });

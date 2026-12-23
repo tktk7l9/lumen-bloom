@@ -1233,3 +1233,26 @@ export function arrangementForDate(date: Date, latitude = 35): Arrangement {
   // Every MONTH_ROTATION id is verified against the catalog by tests.
   return findArrangement(id) as Arrangement;
 }
+
+export interface CalendarMonth {
+  /** Calendar month where the viewer is, 1 to 12. */
+  month: number;
+  arrangements: readonly Arrangement[];
+}
+
+/**
+ * What each of the next twelve months can show, starting with the month of
+ * `date`. Shifted by six months in the southern hemisphere, like the weekly pick.
+ */
+export function flowerCalendar(date: Date, latitude = 35): CalendarMonth[] {
+  const shift = latitude < 0 ? 6 : 0;
+  return Array.from({ length: 12 }, (_, i) => {
+    const month = (date.getMonth() + i) % 12;
+    return {
+      month: month + 1,
+      arrangements: MONTH_ROTATION[(month + shift) % 12].map(
+        (id) => findArrangement(id) as Arrangement,
+      ),
+    };
+  });
+}

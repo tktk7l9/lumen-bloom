@@ -16,6 +16,7 @@
 - **微風** — 茎ごとに位相の異なるごくわずかな揺らぎ。
 - **スムーズな遷移** — 天気・昼夜の変化は約2秒の指数イージングで滑らかに。
 - **HUD+花の解説カード** — 時刻・天気・気温・今週の花(+夜は月相)のHUDと、右下に今週の花の解説(花言葉つき)。どちらもクリック/×で非表示(記憶)。
+- **花の図鑑** — 解説カードの「ほかの花を見る」から、12か月分の花を一覧できる。選ぶとその花が花瓶に生けられ、URLにも `?obj=` が付くので、そのまま人に送れる。「今週の花に戻す」で週替わりに戻る。
 - **URLパラメータ** — `?lat=&lng=`(場所固定)、`?t=`(時刻シフト)、`?obj=`(sunflower/tulip/cosmos/kibana-cosmos/anemone/gerbera/margaret/nokongiku/poppy/kikyou/peony/botan/dahlia/mum/carnation/rose/lisianthus/ranunculus/hydrangea/annabelle/suisen/rappa-suisen/muscari/lily/sukashiyuri/lavender/kasumisou/rindou/calla/ayame/hanashoubu/higanbana/susuki/ume/roubai/momo/sakura/mimosa/tsubaki/sazanka/kinmokusei/murasakishikibu/momiji/nanten/doudan/eucalyptus)、`?hud=1/0`、`?info=1/0`(解説カード)。
 - **常時起動を想定** — タブ非表示中はループ・ポーリング停止、表示中はWake Lockで画面スリープ防止、`prefers-reduced-motion` では静止画運用。
 
@@ -59,7 +60,7 @@ Lighthouse と Observatory は 2026-10-27 に Cloudflare Workers の本番 URL �
 
 - Lighthouse: **desktop 100/100/100/100・mobile 98/100/100/100**（常時3D描画のTBTは適応フレームレートで6.3s→280msに削減。2026-07-14 の旧ホスティング Vercel では desktop 99・mobile 92）
 - Mozilla Observatory: **A+（score 130・tests 12/12）**
-- テスト: **378**（2026-10-27 時点・`src/engine` 100%カバレッジゲート・CI強制）
+- テスト: **425**（2026-12-23 時点・`src/engine` 100%カバレッジゲート・CI強制）
 - npm audit: **0件** / gitleaks: **0件**
 
 ## ホスティング

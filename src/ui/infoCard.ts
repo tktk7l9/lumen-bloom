@@ -1,6 +1,7 @@
-// Small bottom-right card describing this week's flower. × hides it
+// Small bottom-right card describing the flower on display. × hides it
 // (remembered per browser) — the orchestrator offers an undo toast and a
-// restore button so the hide is never a dead end (SHIG 54, 60).
+// restore button so the hide is never a dead end (SHIG 54, 60). It also leads
+// to the flower catalog, and back to this week's flower after a pick there.
 // ?info=1/0 overrides the stored preference.
 
 import { el } from "./dom";
@@ -9,7 +10,8 @@ import { storage } from "./storage";
 const DISMISS_KEY = "lumen-bloom:info-hidden";
 
 export interface InfoCard {
-  render(name: string, description: string): void;
+  /** `picked`: chosen by the viewer rather than by the weekly rotation. */
+  render(name: string, description: string, picked: boolean): void;
   /** Whether the user (not a ?info=0 URL) has hidden it. */
   isUserHidden(): boolean;
   /** Bring it back and forget the stored preference. */
@@ -18,10 +20,16 @@ export interface InfoCard {
   focus(): void;
 }
 
+export interface InfoCardActions {
+  onUserHide: () => void;
+  onOpenCatalog: () => void;
+  onBackToWeekly: () => void;
+}
+
 export function createInfoCard(
   mount: HTMLElement,
   forced: boolean | null,
-  onUserHide: () => void,
+  actions: InfoCardActions,
 ): InfoCard {
   const title = el("div", { class: "title", id: "info-card-title" });
   const body = el("div", { class: "body" });
@@ -29,6 +37,24 @@ export function createInfoCard(
     "button",
     { type: "button", class: "close", "aria-label": "花の説明を閉じる" },
     "×",
+  );
+  const catalogButton = el(
+    "button",
+    { type: "button", "aria-haspopup": "dialog", click: () => actions.onOpenCatalog() },
+    "ほかの花を見る",
+  );
+  const weeklyButton = el(
+    "button",
+    {
+      type: "button",
+      hidden: true,
+      click: () => {
+        // This button is about to hide itself.
+        catalogButton.focus();
+        actions.onBackToWeekly();
+      },
+    },
+    "今週の花に戻す",
   );
   // A named <section> (region landmark) rather than <aside>: it lives inside
   // <main>, where a complementary landmark must not be nested (SHIG 94).
@@ -38,6 +64,7 @@ export function createInfoCard(
     closeButton,
     title,
     body,
+    el("div", { class: "actions" }, catalogButton, weeklyButton),
   );
 
   node.hidden = forced === null ? storage.getItem(DISMISS_KEY) !== null : !forced;
@@ -47,7 +74,7 @@ export function createInfoCard(
     node.hidden = true;
     userHidden = true;
     storage.setItem(DISMISS_KEY, "1");
-    onUserHide();
+    actions.onUserHide();
   });
   mount.append(node);
 
@@ -62,8 +89,9 @@ export function createInfoCard(
   }
 
   return {
-    render(name: string, description: string): void {
+    render(name: string, description: string, picked: boolean): void {
       latest = { name, description };
+      weeklyButton.hidden = !picked;
       paint();
     },
     isUserHidden: () => userHidden,
